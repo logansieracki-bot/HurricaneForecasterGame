@@ -2,7 +2,7 @@
 // scans it: 16 samples, the box's edge faded, the true velocity, not folded), in mph, split into the storm's gates (30 dBZ or more), the rest of the echo beyond 20 km (clear air) and the gates within 12 km of the radar (clutter), as
 // median, 90th and 99th percentile and maximum. The radar is `dist` km from the strongest updraft towards the bearing `az` (degrees from north: 225 is the south-west). docs/severe-research.md part 8 ("The recorded storms, read the same way"):
 // "severe is 60 mph".
-//   node tools/severe_research/pack_velocity.mjs data/severe/packs/outbreak-500m.hfp m80
+//   node tools/severe_research/pack_velocity.mjs tests/fixtures/severe/outbreak-500m.hfp m80
 import '../../src/severe-geo.js';
 import '../../src/severe-pack.js';
 import '../../src/severe-radar.js';

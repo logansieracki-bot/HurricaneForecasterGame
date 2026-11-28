@@ -1,7 +1,8 @@
 /* Severe: the radar page (docs/severe-plan.md section 7; built into dist/severe.html by tools/build.mjs).
  *
- * A radar app in the manner of RadarScope on a simulated storm: a vector map (src/severe-map.js) under a GPU sweep (src/severe-gl.js) of what the radar operator (src/severe-radar.js) makes of
- * a recorded storm (src/severe-pack.js), scanned in Workers at display time so that the radar can be moved and the tilt changed after the run; one or two linked panes, a floating dock with
+ * A radar app in the manner of RadarScope on the user's own storms: a vector map (src/severe-map.js) under a GPU sweep (src/severe-gl.js) of what the radar operator makes of a run of the model
+ * (src/severe-pack.js: Draw's Run a storm as it is made, the last run kept in the browser, or a run saved to a file and opened again; nothing is recorded in the page), scanned at display time so that the radar can be
+ * moved and the tilt changed after the run: on the GPU (src/severe-gpuscan.js, a sweep in milliseconds) where there is one, else by src/severe-radar.js in Workers; one or two linked panes, a floating dock with
  * the site, product, tilt, transport, frame interval and speed, a frame slider, a colour bar read from the palette itself, a probe that shows the radar's value and the model's truth, and a
  * measuring tool. Everything on screen that is weather comes out of the model: there is no painted echo anywhere.
  * A run that the model is still making (the editor's Run a storm) is played as it comes: `SEVERE.live.begin(pack, { of, stop })` with the first frame of a pack made by HFSeverePack.live, `frame()` after each frame
@@ -18,13 +19,6 @@
   const UNITS = { imperial: { name: 'Miles and mph', speed: 'mph', k: 2.2369362920544, dist: 'mi', m: 1609.344 }, nautical: { name: 'Nautical miles and knots', speed: 'kt', k: 1.9438444924406, dist: 'nm', m: 1852 },
     metric: { name: 'Kilometres and m/s', speed: 'm/s', k: 1, dist: 'km', m: 1000 } };
   const LS = 'hf-severe-v1';
-  /* the storms the page can show: the recorded 1 km storm is inside the page, the others are files beside it (severe-packs/, made by tools/severe_research/make_nest_pack.mjs) that are fetched when they are asked for;
-     t: the minute the page opens it at, zoom: how close, focus: where to look, km east and north of the middle of the nest (of the strongest updraft in a pack with none: the hook of the outbreak storm at minute 72 is 4 km west and 1 km north of the nest's middle, which is on its rotating updraft), panes: the products of its panes, interval: the minutes between the frames it plays, mb: the size of the file (the menu says it) */
-  const STORMS = [
-    { id: 'wk82-1km', name: 'Supercell, 1 km grid', sub: 'Recorded · smooth rotation · a frame every 5 minutes' },
-    { id: 'wk82-100m', name: 'Supercell, 100 m nest', sub: 'Recorded · a notch and a tight couplet · a frame every minute', file: 'severe-packs/wk82-100m-nest.hfp', mb: 10, t: 79, zoom: 11.3, panes: ['dbz', 'vel'], interval: 1 },
-    { id: 'outbreak-500m', name: 'Tornado outbreak day, Fine run', sub: 'Recorded · the Fine run of the outbreak day: one supercell for two hours, a nest of 500 m, a hook at minute 72 · a frame every minute', file: 'severe-packs/outbreak-500m.hfp', mb: 19, t: 72, zoom: 11, focus: [-4, 1], panes: ['dbz', 'vel'], interval: 1 },
-  ];
 
   /* ---- state ---- */
   const saved = (() => { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { return {}; } })();
@@ -34,13 +28,31 @@
   const save = () => { try { localStorage.setItem(LS, JSON.stringify({ theme: S.theme, units: S.units, speed: S.speed, interval: S.interval, panes: S.panes, dealias: S.dealias, clutter: S.clutter, res: S.res, layers: S.layers })); } catch (e) { /* none */ } };
   S.layers = Object.assign({ county: true, state: true, road: true, river: true, place: true, site: true, rings: true }, S.layers);
 
-  let geo, pack, scanner, pals, luts, panes = [], pack0 = null, runPack = null, liveRun = null, stormBusy = false;
-  S.storm = 'wk82-1km';
+  let geo, pack = null, scanner = null, pals, luts, panes = [], runPack = null, liveRun = null;
+  S.storm = null;
   const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
   const toast = (msg, ms) => { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.k); toast.k = setTimeout(() => { t.hidden = true; }, ms || 2600); };
 
-  /* ---- the scanner: a pool of workers (or the page itself) ---- */
+  /* ---- the scanner: the GPU (src/severe-gpuscan.js), else a pool of workers (or the page itself) ---- */
   async function makeScanner() {
+    if (globalThis.HFSevereGPUScan && !S.noGpu) { try { return gpuScanner(); } catch (e) { console.info('severe: the radar scans in Workers (' + e.message + ')'); S.noGpu = true; } }
+    return workerScanner();
+  }
+  function gpuScanner() {                                                       // the operator on the GPU: a sweep in milliseconds, one at a time, between the page's own work; a lost context hands the radar to the Workers
+    const sc = HFSevereGPUScan.make(pack), queue = []; let seq = 0, running = 0, timer = 0;
+    function pump() {
+      if (timer || running || !queue.length) return;
+      timer = setTimeout(() => {
+        timer = 0; if (!queue.length) return; queue.sort((a, b) => a.prio - b.prio); const j = queue.shift(); running = 1;
+        sc.scan(j.frame, j.opts).then(j.resolve, (e) => { j.reject(e); if (sc.lost) toWorkers(); }).finally(() => { running = 0; pump(); });
+      }, 0);
+    }
+    return { mode: () => 'gpu', scan(frame, opts, prio) { return new Promise((resolve, reject) => { queue.push({ id: ++seq, frame, opts, prio: prio || 0, resolve, reject }); pump(); }); },
+      busy: () => queue.length + running, dispose() { clearTimeout(timer); timer = 0; for (const j of queue) j.reject(new Error('cancelled')); queue.length = 0; try { sc.dispose(); } catch (e) { /* gone */ } },
+      cancelBelow(prio) { for (let i = queue.length - 1; i >= 0; i--) if (queue[i].prio >= prio) { queue[i].reject(new Error('cancelled')); queue.splice(i, 1); } } };
+  }
+  async function toWorkers() { if (S.noGpu) return; S.noGpu = true; const old = scanner; scanner = await makeScanner(); if (old) old.dispose(); pending.clear(); refresh(); }
+  async function workerScanner() {
     const queue = [], inflight = new Map(); let seq = 0, workers = [], idle = [], fallback = null;
     const done = (id, res, err) => { const j = inflight.get(id); if (!j) return; inflight.delete(id); err ? j.reject(new Error(err)) : j.resolve(res); };
     function pump() {
@@ -74,7 +86,7 @@
 
   /* ---- sweeps: what to scan, the cache, and who waits for what ---- */
   const cache = new Map(), pending = new Map();
-  const quickOf = () => S.dragging || S.res === 'legacy';
+  const quickOf = () => (S.dragging && !(scanner && scanner.mode() === 'gpu')) || S.res === 'legacy';          // (on the GPU a dragged radar is scanned at full resolution as it moves)
   /* the strength of the clear air's return (insects and birds in the boundary layer): 0.4 of the operator's own, 4 dB under it, -2 dBZ at the antenna, a dull day's (KTLX's and KSGF's storm-mode scans: -5 to +2 dBZ, docs/severe-research.md part 3).
      The operator's +2 dBZ, a summer day of insects as KOAX's, laid a sea of teal over everything within 70 km, and a storm's anvil, which fades through the same 5 to 15 dBZ, was lost in it: it ends now in the dark, as the user's pictures do (1.60A) */
   const CLEAR_AIR = 0.4;
@@ -82,7 +94,7 @@
   /* the scan's options: 16 independent samples of the echo's speckle in a gate (a spread of 4.34 / sqrt(16) = 1.1 dB, as a real radar's average of many pulses has; the operator's own default of 2 is 3.1 dB, a grain that hides the shape of a storm), and the echo fades out over 5 to 15 km at the edge of the model's box, where the model has nothing beyond and an echo that goes on would be cut dead straight */
   function optsOf(frame, tilt, radar, quick) {
     const rb = pack.radarBox(pack.times[frame], radar.lat, radar.lon), geom = quick ? { dAz: 1, gate: 1000, nGates: 230, r0: 2500 } : { dAz: 0.5, gate: 250, nGates: 920, r0: 2125 };
-    return Object.assign(geom, { elev: TILTS[tilt], x: rb.x, y: rb.y, seed: 1 + frame * 131 + tilt, n: 16, edge: 10000, dealias: S.dealias, clutter: { ground: S.clutter ? 1 : 0, clearAir: S.clutter ? CLEAR_AIR : 0 } });
+    return Object.assign(geom, { elev: TILTS[tilt], x: rb.x, y: rb.y, seed: 1 + frame * 131 + tilt, n: 16, edge: 10000, velocity: { dealias: S.dealias }, clutter: { ground: S.clutter ? 1 : 0, clearAir: S.clutter ? CLEAR_AIR : 0 } });
   }
   function want(frame, tilt, radar, prio, quick) {                            // a promise of the sweep (from the cache if it is there)
     const key = keyOf(frame, tilt, radar, quick); if (cache.has(key)) return Promise.resolve(cache.get(key));
@@ -92,7 +104,7 @@
     pending.set(key, p); return p;
   }
   function trim() { const keep = new Set(panes.map((p) => p.key)); for (const k of cache.keys()) { if (cache.size <= 30) break; if (!keep.has(k)) cache.delete(k); } }
-  const ready = (frame) => panes.every((p) => cache.has(keyOf(frame, p.tilt, S.radar, quickOf())));
+  const ready = (frame) => !!pack && panes.every((p) => cache.has(keyOf(frame, p.tilt, S.radar, quickOf())));
 
   /* ---- time ---- */
   const hasEvery = (iv) => { let gap = Infinity; for (let i = 1; i < pack.times.length; i++) gap = Math.min(gap, pack.times[i] - pack.times[i - 1]); return iv >= gap - 1e-9 && pack.times.filter((t) => Math.abs(t / iv - Math.round(t / iv)) < 1e-6).length >= 2; };      // a chip is on if the recording has frames that close together
@@ -101,12 +113,12 @@
   const tSpan = () => { const f = frames(); return [pack.times[f[0]], pack.times[f[f.length - 1]]]; };               // what can be played: the frames there are
   const tRange = () => { const [a, b] = tSpan(); return [a, S.live && !S.live.done ? Math.max(b, S.live.of) : b]; };         // what the slider shows: the whole of a run that is still being made, the frames of one that is whole
   function setT(t, quiet) {
-    const [a, b] = tSpan(); S.t = Math.min(b, Math.max(a, t)); const f = frameAt(S.t);
+    if (!pack) return; const [a, b] = tSpan(); S.t = Math.min(b, Math.max(a, t)); const f = frameAt(S.t);
     if (S.live && !S.live.done) { const fl = frames(); S.follow = f === fl[fl.length - 1]; }                                    // (on the newest frame of a run that is going the page goes on to each new frame; off it, it stays where it is put)
     if (f !== S.frame) { S.frame = f; frameChanged(); } else if (!quiet) syncDock(); syncSlider();
   }
-  function step(dir) { const f = frames(), i = f.indexOf(S.frame), n = Math.min(f.length - 1, Math.max(0, i + dir)); if (n === i && dir > 0 && S.loop && S.playing) { setT(pack.times[f[0]]); return; } setT(pack.times[f[n]]); }
-  function setPlaying(on) { S.playing = on; $('ic-play').hidden = on; $('ic-pause').hidden = !on; $('t-play').setAttribute('aria-label', on ? 'Pause' : 'Play'); if (on && S.t >= tSpan()[1] - 1e-6) setT(tSpan()[0]); }
+  function step(dir) { if (!pack) return; const f = frames(), i = f.indexOf(S.frame), n = Math.min(f.length - 1, Math.max(0, i + dir)); if (n === i && dir > 0 && S.loop && S.playing) { setT(pack.times[f[0]]); return; } setT(pack.times[f[n]]); }
+  function setPlaying(on) { if (!pack) on = false; S.playing = on; $('ic-play').hidden = on; $('ic-pause').hidden = !on; $('t-play').setAttribute('aria-label', on ? 'Pause' : 'Play'); if (on && pack && S.t >= tSpan()[1] - 1e-6) setT(tSpan()[0]); }
   function frameChanged() { refresh(); syncDock(); syncSlider(); }
 
   /* ---- panes ---- */
@@ -153,6 +165,7 @@
     title(p); p.map.redraw();
   }
   function refresh() {
+    syncEmpty(); if (!pack || !scanner) return;
     panes.forEach((p) => {
       const key = keyOf(S.frame, p.tilt, S.radar, quickOf()); p.key = key;
       if (cache.has(key)) { show(p, cache.get(key)); return; }
@@ -162,10 +175,11 @@
     prefetch(); syncDock();
   }
   function prefetch() {
-    if (S.dragging) return; const f = frames(), i = f.indexOf(S.frame);
-    for (let k = 1; k <= 3; k++) { const n = f[(i + k) % f.length]; if (n === S.frame) break; for (const p of panes) want(n, p.tilt, S.radar, 4 + k, quickOf()).catch(() => {}); }
+    if (S.dragging) return; const f = frames(), i = f.indexOf(S.frame), ahead = scanner.mode() === 'gpu' ? 6 : 3;
+    for (let k = 1; k <= ahead; k++) { const n = f[(i + k) % f.length]; if (n === S.frame) break; for (const p of panes) want(n, p.tilt, S.radar, 4 + k, quickOf()).catch(() => {}); }
   }
   function title(p) {
+    if (!pack) { p.titleEl.innerHTML = ''; return; }
     const sw = p.sweep, site = S.radar.id || 'Virtual', tm = pack.clock(pack.times[sw ? sw.frame : S.frame]).text;
     p.titleEl.innerHTML = '<span class="dot"></span><b>' + site + '</b><i>' + PRODUCTS[p.product].name + ' · ' + TILTS[p.tilt].toFixed(1) + '° · ' + tm + '</i>';
   }
@@ -294,9 +308,9 @@
       end() { S.dragging = false; refresh(); toast('Radar at ' + S.radar.lat.toFixed(2) + '°N ' + Math.abs(S.radar.lon).toFixed(2) + '°W'); } };
   }
   let quickBusy = false;
-  function refreshQuick() {                                                    // while the radar is dragged: a legacy-resolution scan at most once at a time
-    syncDock(); for (const q of panes) q.map.redraw(); if (quickBusy) return; quickBusy = true;
-    const go = () => { const keys = panes.map((p) => [p, keyOf(S.frame, p.tilt, S.radar, true)]); Promise.all(keys.map(([p, k]) => { p.key = k; return want(S.frame, p.tilt, S.radar, 0, true).then((sw) => [p, sw]); })).then((rs) => { rs.forEach(([p, sw]) => { if (p.key === sw.key) show(p, sw); }); quickBusy = false; if (S.dragging && panes.some((p) => p.key !== keyOf(S.frame, p.tilt, S.radar, true))) { quickBusy = true; go(); } }).catch(() => { quickBusy = false; }); };
+  function refreshQuick() {                                                    // while the radar is dragged: a scan at most once at a time (at legacy resolution in Workers, at full resolution on the GPU)
+    if (!pack) return; syncDock(); for (const q of panes) q.map.redraw(); if (quickBusy) return; quickBusy = true;
+    const go = () => { const q = quickOf(), keys = panes.map((p) => [p, keyOf(S.frame, p.tilt, S.radar, q)]); Promise.all(keys.map(([p, k]) => { p.key = k; return want(S.frame, p.tilt, S.radar, 0, q).then((sw) => [p, sw]); })).then((rs) => { rs.forEach(([p, sw]) => { if (p.key === sw.key) show(p, sw); }); quickBusy = false; if (S.dragging && panes.some((p) => p.key !== keyOf(S.frame, p.tilt, S.radar, quickOf()))) { quickBusy = true; go(); } }).catch(() => { quickBusy = false; }); };
     go();
   }
   function probeAt(p, x, y, ll) {
@@ -322,15 +336,15 @@
 
   /* ---- the dock ---- */
   function syncSlider() {
-    const [a, b] = tSpan(), e = tRange()[1], f = e > a ? (S.t - a) / (e - a) : 0, l = S.live && !S.live.done && e > a ? (b - a) / (e - a) : f, el = $('slider');
+    if (!pack) return; const [a, b] = tSpan(), e = tRange()[1], f = e > a ? (S.t - a) / (e - a) : 0, l = S.live && !S.live.done && e > a ? (b - a) / (e - a) : f, el = $('slider');
     el.value = Math.round(f * 1000); el.style.setProperty('--p', (f * 100) + '%'); el.style.setProperty('--l', (Math.max(f, l) * 100) + '%');          // (the track is lit to the thumb, then dimmer to the newest frame, then not at all)
     document.querySelectorAll('#ticks span').forEach((s) => s.classList.toggle('on', +s.dataset.i === S.frame));
   }
   function buildTicks() {
-    const [a] = tSpan(), e = tRange()[1], box = $('ticks'); box.innerHTML = ''; for (const i of frames()) { const s = document.createElement('span'); s.dataset.i = i; s.style.left = (e > a ? (pack.times[i] - a) / (e - a) * 100 : 0) + '%'; box.appendChild(s); }
+    if (!pack) return; const [a] = tSpan(), e = tRange()[1], box = $('ticks'); box.innerHTML = ''; for (const i of frames()) { const s = document.createElement('span'); s.dataset.i = i; s.style.left = (e > a ? (pack.times[i] - a) / (e - a) * 100 : 0) + '%'; box.appendChild(s); }
   }
   function syncDock() {
-    const p = act(), R0 = S.radar; $('site-id').textContent = R0.id || 'Virtual'; $('site-nm').textContent = R0.custom ? R0.lat.toFixed(2) + '°N ' + Math.abs(R0.lon).toFixed(2) + '°W' : R0.name;
+    if (!pack) return; const p = act(), R0 = S.radar; $('site-id').textContent = R0.id || 'Virtual'; $('site-nm').textContent = R0.custom ? R0.lat.toFixed(2) + '°N ' + Math.abs(R0.lon).toFixed(2) + '°W' : R0.name;
     $('prod-nm').textContent = PRODUCTS[p.product].name; $('tilt-v').textContent = TILTS[p.tilt].toFixed(1) + '°'; $('tilt-dn').disabled = p.tilt === 0; $('tilt-up').disabled = p.tilt === TILTS.length - 1;
     document.querySelectorAll('#int button').forEach((b) => { const iv = +b.dataset.i, on = hasEvery(iv); b.disabled = !on; b.title = on ? 'A frame every ' + iv + ' minutes' : 'This storm has frames 5 minutes apart; the fine model (Run a storm, Fine) makes them a minute apart'; b.setAttribute('aria-pressed', iv === S.interval ? 'true' : 'false'); });
     $('speed').textContent = '×' + SPEEDS[S.speed]; const t = pack.times[S.frame], tm = pack.clock(t).text; $('clk').textContent = tm; const sw = p.sweep; $('clk-sub').textContent = sw && sw.frame !== S.frame ? 'Loading…' : 'Updated ' + tm;
@@ -345,7 +359,7 @@
   /* ---- playing ---- */
   let last = 0;
   function tick(ts) {
-    requestAnimationFrame(tick); const dt = Math.min(0.25, (ts - last) / 1000); last = ts; if (!S.playing) return;
+    requestAnimationFrame(tick); const dt = Math.min(0.25, (ts - last) / 1000); last = ts; if (!S.playing || !pack) return;
     const f = frames(), [a, b] = tSpan(); let nt = S.t + SPEEDS[S.speed] * dt;
     if (nt >= b - 1e-6 && S.frame === f[f.length - 1]) { if (S.loop) nt = a; else { setPlaying(false); return; } }
     nt = Math.min(nt, b); const nf = frameAt(nt);
@@ -390,40 +404,55 @@
   function liveEnd(info) {
     if (!liveRun) return; info = info || {}; liveRun.done = true; liveRun.stopped = !!info.stopped; liveRun.reason = info.reason || '';
     if (S.live === liveRun && pack === liveRun.pack) { buildTicks(); syncSlider(); syncDock(); } syncLive();
+    if (liveRun.pack.n) keepRun(liveRun.pack);                                                                   // (the run is kept in the browser: it comes back when the page is opened again)
   }
   function syncLive() {
     const el = $('live'), L = S.live; if (!L || L.done || L.pack !== pack) { el.hidden = true; return; }
     const m = Math.max(L.time, tSpan()[1]), left = L.left;
     $('live-t').textContent = 'The model is running: ' + Math.floor(m) + ' of ' + L.of + ' minutes made' + (left == null ? '' : ', about ' + (left > 90 ? Math.round(left / 60) + ' min' : Math.round(left / 5) * 5 + ' s') + ' to go'); el.hidden = false;
   }
-  function fetchBytes(url, onProgress) {                                       // XMLHttpRequest, not fetch: it reads a file beside a page that was opened from disk (the browser's setting permitting) and says how far it is
-    return new Promise((resolve, reject) => {
-      const x = new XMLHttpRequest(); x.open('GET', url); x.responseType = 'arraybuffer';
-      x.onprogress = (e) => { if (onProgress && e.lengthComputable && e.total) onProgress(e.loaded / e.total); };
-      x.onload = () => (x.status === 0 || (x.status >= 200 && x.status < 300)) && x.response && x.response.byteLength ? resolve(new Uint8Array(x.response)) : reject(new Error(x.status ? 'the server said ' + x.status : 'the file is empty'));
-      x.onerror = () => reject(new Error('the file could not be fetched; it is a separate file beside this page, so the page has to be opened from its web address'));
-      x.send();
+  /* ---- the user's runs: nothing is recorded in the page. The last run is kept in the browser (IndexedDB) and comes back when the page is opened again; a run can be saved to a .hfp file and opened again ---- */
+  function syncEmpty() { $('app').dataset.run = pack ? 'run' : 'none'; $('empty').hidden = !!pack; }
+  const idb = () => new Promise((ok, no) => { try { const r = indexedDB.open('hf-severe', 1); r.onupgradeneeded = () => r.result.createObjectStore('runs'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); } catch (e) { no(e); } });
+  async function keepRun(p) {
+    try {
+      const bytes = await PACK.fileOf(p), db = await idb();
+      await new Promise((ok, no) => { const t = db.transaction('runs', 'readwrite'); t.objectStore('runs').put(new Blob([bytes]), 'last'); t.oncomplete = ok; t.onerror = () => no(t.error); t.onabort = () => no(t.error); });
+      db.close(); return true;
+    } catch (e) { console.info('severe: the run was not kept in this browser (' + (e && e.message || e) + ')'); return false; }
+  }
+  async function lastRun() {
+    try {
+      const db = await idb(), blob = await new Promise((ok, no) => { const t = db.transaction('runs', 'readonly'), r = t.objectStore('runs').get('last'); r.onsuccess = () => ok(r.result || null); r.onerror = () => no(r.error); }); db.close();
+      return blob ? PACK.fromBody(await PACK.gunzip(new Uint8Array(await blob.arrayBuffer()))) : null;
+    } catch (e) { console.info('severe: no run kept in this browser (' + (e && e.message || e) + ')'); return null; }
+  }
+  const STAMP = 'HYPOTHETICAL from Isobar Severe Simulator';
+  async function saveRun() {                                                   // the run on show as a file: its header carries the stamp, as everything that leaves the page does
+    if (!pack) return null; const p = PACK.fromBody(PACK.bodyOf(Object.assign({}, pack.h, { stamp: STAMP }), Array.from({ length: pack.n }, (_, i) => pack.frameBytes(i)))), bytes = await PACK.fileOf(p);
+    const slug = String(pack.name || 'storm run').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'storm-run', name = 'isobar-severe-hypothetical-' + slug + '.hfp';
+    try { const a = document.createElement('a'), url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' })); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); } catch (e) { toast('The run could not be saved: ' + e.message, 7000); }
+    toast('Saved ' + name, 4000); return { name, bytes };
+  }
+  async function openRunBytes(bytes) {                                         // a saved run (the bytes of a .hfp file) on the radar, kept as the last run
+    const p = PACK.fromBody(await PACK.gunzip(bytes)); if (!p.n) throw new Error('the file has no frames');
+    if (!p.scenario || !p.scenario.lat0) throw new Error('the file is not a run of this page (it has no place on the map)');
+    await setPack(p, { id: 'run', interval: 1 }); if (api.editor && api.editor.setMode) api.editor.setMode('radar'); keepRun(p); return p;
+  }
+  const row2 = (id, name, sub) => '<button class="row two" role="menuitem" data-id="' + id + '"><span class="rt"><b>' + name + '</b><span class="sub">' + sub + '</span></span></button>';        // a row with its note under the name
+  function openRunsMenu(anchor) {
+    const has = !!pack, span = has ? Math.round(pack.times[pack.n - 1] - pack.times[0]) : 0;
+    openPop(anchor, '<h4>Runs</h4>' + (has ? row2('save', 'Save this run', (pack.name || 'A storm run') + ' · ' + pack.n + ' frames over ' + span + ' minutes · a .hfp file to open here again') : '') + row2('open', 'Open a saved run', 'A .hfp file that this page saved')
+      + '<div class="kv"><span></span><span style="font-weight:400;font-size:11px;color:var(--dim)">Every storm here is one you ran: draw a day and Run a storm. Your last run is kept in this browser and comes back when the page is opened again.</span></div>', 'below',
+      (el) => onRows(el, (id) => { closePop(); if (id === 'save') saveRun(); else $('run-file').click(); }));
+  }
+  function wireRuns() {
+    $('run-file').addEventListener('change', async (e) => {
+      const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
+      try { toast('Opening ' + f.name + '…', 60000); await openRunBytes(new Uint8Array(await f.arrayBuffer())); toast('Opened ' + f.name, 3000); } catch (err) { toast('That file could not be opened: ' + err.message, 9000); }
     });
-  }
-  async function showStorm(id) {
-    if (stormBusy) return; const st = STORMS.find((q) => q.id === id);
-    if (id === 'run') { if (!runPack) throw new Error('no run yet: draw a day and run a storm'); return setPack(runPack, { id: 'run', t: S.storm === 'run' ? S.t : undefined }); }
-    if (!st) throw new Error('no storm ' + id);
-    if (!st.pack && st.file) {
-      stormBusy = true;
-      try { const bytes = await fetchBytes(st.file, (f) => toast('Loading ' + st.name + ' · ' + Math.round(f * 100) + '%', 60000)); st.pack = PACK.fromBody(await PACK.gunzip(bytes)); $('toast').hidden = true; }
-      finally { stormBusy = false; }
-    }
-    const p = st.pack || pack0;
-    await setPack(p, { id, t: st.t, zoom: st.zoom, focus: st.focus, interval: st.interval });
-    if (st.panes) { setPaneCount(st.panes.length); panes.forEach((pn, i) => { pn.tilt = 0; setProduct(pn, st.panes[i]); }); refresh(); }
-    closePop();
-  }
-  const row2 = (id, name, sub, checked) => '<button class="row two" role="menuitemradio" aria-checked="' + (checked ? 'true' : 'false') + '" data-id="' + id + '"><span class="rt"><b>' + name + '</b><span class="sub">' + sub + '</span></span></button>';        // a row with its note under the name
-  function openStormMenu(anchor) {
-    openPop(anchor, '<h4>Storms</h4>' + STORMS.map((q) => row2(q.id, q.name, q.sub + (q.mb ? ' · ' + q.mb + ' MB' : ''), S.storm === q.id)).join('') + (runPack ? row2('run', 'Your last run', 'From Draw: ' + (runPack.name || 'a storm'), S.storm === 'run') : '')
-      + '<div class="kv"><span></span><span style="font-weight:400;font-size:11px;color:var(--dim)">The 100 m storm is a recording of the real model: cells of 500 m with a nest of 100 m round the storm\'s rotation. The outbreak day\'s is the editor\'s own day, run as Run a storm runs it when it is Fine: cells of 1 km and a nest of 500 m round the storm.</span></div>', 'below',
-      (el) => onRows(el, (id) => { closePop(); showStorm(id).catch((e) => { $('toast').hidden = true; toast('That storm could not be shown: ' + e.message, 9000); }); }));
+    $('empty-open').addEventListener('click', () => $('run-file').click());
+    $('empty-draw').addEventListener('click', () => { if (api.editor && api.editor.setMode) api.editor.setMode('draw'); });
   }
 
   /* ---- wiring ---- */
@@ -439,7 +468,7 @@
     on('b-probe', () => setTool('probe')); on('b-measure', () => setTool('measure'));
     on('b-locate', () => { const R0 = S.radar, v = act().map.view; for (const p of panes) p.map.setView({ cx: G.mercX(R0.lon), cy: G.mercY(R0.lat), mpp: Math.min(v.mpp, G.mppOf(8.4)) }); });
     on('z-in', () => { const m = act().map; m.zoomAt(m.view.w / 2, m.view.h / 2, 1.6); }); on('z-out', () => { const m = act().map; m.zoomAt(m.view.w / 2, m.view.h / 2, 1 / 1.6); });
-    on('b-storms', (e) => openStormMenu(e.currentTarget)); on('b-theme', () => setTheme(S.theme === 'dark' ? 'light' : 'dark')); on('b-layers', (e) => openLayers(e.currentTarget)); on('b-settings', (e) => openSettings(e.currentTarget)); on('b-panes', () => setPaneCount(S.panes === 1 ? 2 : 1));
+    on('b-runs', (e) => openRunsMenu(e.currentTarget)); on('b-theme', () => setTheme(S.theme === 'dark' ? 'light' : 'dark')); on('b-layers', (e) => openLayers(e.currentTarget)); on('b-settings', (e) => openSettings(e.currentTarget)); on('b-panes', () => setPaneCount(S.panes === 1 ? 2 : 1));
     document.addEventListener('keydown', (e) => {
       if ($('app').dataset.mode === 'draw') return;                                                      // (the editor has its own keys)
       if (e.target && /input|textarea|select/i.test(e.target.tagName) && e.target.id !== 'slider') return; if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -456,27 +485,25 @@
   async function boot() {
     const inflate = async (u8) => new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
     geo = G.decodeBundle(await inflate(b64(D.geo)));
-    const body = await PACK.gunzip(b64(D.pack)); pack = PACK.fromBody(body); pack0 = pack;
     pals = { br: PAL.parse(D.pal.br), bv: PAL.parse(D.pal.bv), sw: PAL.parse(D.pal.sw) };
     luts = { br: PAL.lut(pals.br, { step: 0.25, vmin: -40, vmax: 105 }), bv: PAL.lut(pals.bv, { step: 0.25 }), sw: PAL.lut(pals.sw, { step: 0.1 }) };
     luts.brLight = Object.assign({}, luts.br, { rgba: Uint8ClampedArray.from(luts.br.rgba) });                    // on white the weak echo is made fainter, as RadarScope's light map does
     for (let i = 0; i < luts.br.n; i++) { const v = luts.br.vmin + i * luts.br.step; if (v < 25) luts.brLight.rgba[4 * i + 3] = Math.round(luts.br.rgba[4 * i + 3] * Math.max(0.35, Math.min(1, 0.35 + (v + 5) / 30 * 0.65))); }
-    scanner = await makeScanner();
-    S.radar = radarOfScenario(pack.scenario);
-    document.documentElement.dataset.theme = S.theme; $('b-theme').innerHTML = S.theme === 'dark' ? ICON_SUN : ICON_MOON; if (!hasEvery(S.interval)) S.interval = 5;
+    // no storm until there is a run: the radar nearest the place the page opens on (the default day's, in Oklahoma) and the map round it
+    const home = { lat: 36, lon: -98 }, s0 = siteInfo(nearestSites(home.lat, home.lon, 1)[0].i); S.radar = { id: s0.id, custom: false, name: s0.name, lat: s0.lat, lon: s0.lon };
+    document.documentElement.dataset.theme = S.theme; $('b-theme').innerHTML = S.theme === 'dark' ? ICON_SUN : ICON_MOON;
     setPaneCount(S.panes); panes[0].tilt = 0;
-    const t60 = pack.times.reduce((b, t, i) => (Math.abs(t - 60) < Math.abs(pack.times[b] - 60) ? i : b), 0); S.t = pack.times[t60]; S.frame = frameAt(S.t);
-    const tr = pack.track[S.frame], c = pack.boxLatLon(pack.times[S.frame], tr[0], tr[1]), mid = { lat: (c.lat + S.radar.lat) / 2, lon: (c.lon + S.radar.lon) / 2 };
-    for (const p of panes) { p.map.activeSite = S.radar.id; p.map.setView({ cx: G.mercX(mid.lon), cy: G.mercY(mid.lat), mpp: G.mppOf(8.9) }); }
+    for (const p of panes) { p.map.activeSite = S.radar.id; p.map.setView({ cx: G.mercX(home.lon), cy: G.mercY(home.lat), mpp: G.mppOf(7.4) }); }
     new ResizeObserver(() => { const d = $('dock'); document.documentElement.style.setProperty('--dockh', d.offsetHeight + 'px'); }).observe($('dock'));
-    wire(); buildTicks(); setActive(0); panes.forEach((p) => { applyTheme(p); drawBar(p); }); refresh(); syncSlider(); requestAnimationFrame(tick);
-    try { if (location.hash !== '#draw' && !localStorage.getItem(LS + '-tip')) { localStorage.setItem(LS + '-tip', '1'); setTimeout(() => toast('Tip: drag the radar\'s pill to move it, tap Probe to read the storm, and the cloud button brings a closer storm with a tight rotation', 8000), 1500); } } catch (e) { /* none */ }
+    wire(); wireRuns(); setActive(0); panes.forEach((p) => { applyTheme(p); drawBar(p); }); refresh(); requestAnimationFrame(tick);
     window.SEVERE.ready = true; window.dispatchEvent(new Event('severe-ready'));
+    const kept = await lastRun(); if (kept && !pack) await setPack(kept, { id: 'run', interval: 1 });                                 // (the last run comes back on the radar; the page stays where it opened)
+    api.restored = true;
   }
 
-  const api = { S, TILTS, SPEEDS, PRODUCTS, STORMS, toast, setPack, showStorm, fetchBytes, get runPack() { return runPack; }, get panes() { return panes; }, get pack() { return pack; }, get geo() { return geo; }, get cache() { return cache; }, get scanner() { return scanner; }, ready: false,
+  const api = { S, TILTS, SPEEDS, PRODUCTS, STAMP, toast, setPack, saveRun, openRunBytes, keepRun, lastRun, get runPack() { return runPack; }, get panes() { return panes; }, get pack() { return pack; }, get geo() { return geo; }, get cache() { return cache; }, get scanner() { return scanner; }, ready: false,
     setT, step, setPlaying, setPaneCount, setTheme, setTool, setProduct, setTilt, setRadar, frames, keyOf, optsOf, CLEAR_AIR, probeAt, tapPane, refresh, UNITS, siteInfo, tRange, live: { begin: liveBegin, frame: liveFrame, progress: liveProgress, end: liveEnd },
-    async whenIdle() { for (let i = 0; i < 600; i++) { if (!scanner.busy() && !panes.some((p) => p.busy)) { await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); if (!scanner.busy() && !panes.some((p) => p.busy)) return true; } await new Promise((r) => setTimeout(r, 50)); } return false; } };
+    async whenIdle() { for (let i = 0; i < 600; i++) { if (!(scanner && scanner.busy()) && !panes.some((p) => p.busy)) { await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); if (!(scanner && scanner.busy()) && !panes.some((p) => p.busy)) return true; } await new Promise((r) => setTimeout(r, 50)); } return false; } };
   window.SEVERE = api;
   boot().catch((e) => { console.error(e); toast('The radar could not start: ' + e.message, 12000); window.SEVERE.error = String(e && e.stack || e); });
 })();

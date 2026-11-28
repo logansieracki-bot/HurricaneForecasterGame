@@ -2,7 +2,7 @@
 // track, drift, the nests of each frame) are cut with the frames and the pack is assembled and written as `lab_detail_run.mjs` writes one (HFP1 or HFP2, gzip of the header and the frames' blocks).
 // `place=75:315:45` puts the pack on the ground so that at minute 75 the middle of its window is 45 km from the scenario's radar (the site that the pack's lat0 and lon0 are) towards 315 degrees (north-west), where a recorded storm is
 // looked at from the side as it goes by: the scenario's `origin` is moved so, nothing else of the pack is.
-//   node tools/severe_research/pack_trim.mjs /tmp/run.hfp data/severe/packs/storm.hfp 56
+//   node tools/severe_research/pack_trim.mjs /tmp/run.hfp /tmp/storm.hfp 56
 import '../../src/severe-geo.js';
 import '../../src/severe-pack.js';
 import { readFileSync, writeFileSync } from 'node:fs';

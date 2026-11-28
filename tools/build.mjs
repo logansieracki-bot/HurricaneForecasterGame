@@ -3,7 +3,7 @@
 // vendor/leaflet + data/generated/data.json + src/storms.js. No bundler: the template
 // is plain HTML/CSS/JS with placeholders substituted verbatim (the storm ones from src/storm-*.js, src/storm-ui.*) (a template that has
 // no `/*__STORMS__*/` or `/*__STORM_HOOKS__*/` placeholder simply does not get the storm engine / its page hooks yet).
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, copyFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -81,18 +81,18 @@ build({ basin: 'med', templatePath: join(ROOT, 'src/template-med.html'), dataPat
 }
 
 // The Severe page, the radar and the editor (Draw mode): dist/severe.html (a preview the menu does not link) is made from src/severe.html and src/severe-app.css, the scripts of the page (each in a <script> of its own with
-// an id, so that the page can hand the sources of the radar operator to its scanning workers), the baked vector map (data/generated/severe-geo.bin, tools/make_severe_geo.mjs), the storm pack
-// (data/severe/packs/wk82-1km-5min.hfp, tools/severe_research/make_pack.mjs) and the colour tables (data/severe/*.pal), all inlined: one file that needs nothing from the network. The other recorded storms (the other
-// files of data/severe/packs/, made by tools/severe_research/make_nest_pack.mjs) are too big to carry in the page: they go beside it, in severe-packs/, and the page fetches one when it is asked for it.
+// an id, so that the page can hand the sources of the radar operator to its scanning workers), the baked vector map (data/generated/severe-geo.bin, tools/make_severe_geo.mjs) and the colour tables (data/severe/*.pal),
+// all inlined: one file that needs nothing from the network. No storm is recorded in the page: every storm on its radar is a run of the model that the user made (the recordings that the radar was first built on are
+// test fixtures now, tests/fixtures/severe).
 {
   const text = (p) => readFileSync(join(ROOT, p), 'utf8').trimEnd(), b64 = (p) => readFileSync(join(ROOT, p)).toString('base64');
-  const libs = [['src-geo', 'severe-geo.js'], ['src-palette', 'severe-palette.js'], ['src-radar', 'severe-radar.js'], ['src-pack', 'severe-pack.js'], ['src-worker', 'severe-worker.js'], ['src-gl', 'severe-gl.js'], ['src-map', 'severe-map.js'],
+  const libs = [['src-geo', 'severe-geo.js'], ['src-palette', 'severe-palette.js'], ['src-radar', 'severe-radar.js'], ['src-pack', 'severe-pack.js'], ['src-worker', 'severe-worker.js'], ['src-gpuscan', 'severe-gpuscan.js'], ['src-gl', 'severe-gl.js'], ['src-map', 'severe-map.js'],
     ['src-core', 'severe-core.js'], ['src-sounding', 'severe-sounding.js'], ['src-analysis', 'severe-analysis.js'], ['src-draw', 'severe-draw.js'], ['src-zone', 'severe-zone.js'], ['src-runplan', 'severe-runplan.js'], ['src-days', 'severe-days.js'], ['src-guide', 'severe-guide.js'], ['src-paint', 'severe-editor-paint.js'], ['src-refl', 'severe-refl.js'], ['src-nest', 'severe-nest.js'], ['src-lab', 'severe-lab.js'], ['src-labworker', 'severe-lab-worker.js']];
   const scripts = libs.map(([id, f]) => {
     const s = text('src/' + f); if (s.includes('</script>')) throw new Error('src/' + f + ' must not contain a closing script tag: it is inlined into a <script>');
     return `<script id="${id}">\n${s}\n</script>`;
   });
-  const data = { geo: b64('data/generated/severe-geo.bin'), pack: b64('data/severe/packs/wk82-1km-5min.hfp'), pal: { br: text('data/severe/Apocs_BR_Expert.pal'), bv: text('data/severe/User_BV_mph.pal'), sw: text('data/severe/Isobar_SW_placeholder.pal') } };
+  const data = { geo: b64('data/generated/severe-geo.bin'), pal: { br: text('data/severe/Apocs_BR_Expert.pal'), bv: text('data/severe/User_BV_mph.pal'), sw: text('data/severe/Isobar_SW_placeholder.pal') } };
   const app = text('src/severe-app.js'); if (app.includes('</script>')) throw new Error('src/severe-app.js must not contain a closing script tag: it is inlined into a <script>');
   const editor = text('src/severe-editor.js'); if (editor.includes('</script>')) throw new Error('src/severe-editor.js must not contain a closing script tag: it is inlined into a <script>');
   scripts.push(`<script id="src-data">\nconst SEVERE_DATA = ${JSON.stringify(data).replace(/</g, '\\u003c')};\n</script>`, `<script id="src-app">\n${app}\n</script>`, `<script id="src-editor">\n${editor}\n</script>`);
@@ -101,6 +101,4 @@ build({ basin: 'med', templatePath: join(ROOT, 'src/template-med.html'), dataPat
   mkdirSync(dirname(dest), { recursive: true });
   writeFileSync(dest, html);
   console.log(`Built ${dest} (${(html.length / 1024 / 1024).toFixed(2)} MB)`);
-  const packs = join(ROOT, 'data/severe/packs'), outPacks = join(dirname(dest), 'severe-packs');
-  for (const f of readdirSync(packs).sort()) if (f.endsWith('.hfp') && f !== 'wk82-1km-5min.hfp') { mkdirSync(outPacks, { recursive: true }); copyFileSync(join(packs, f), join(outPacks, f)); console.log(`Copied ${join(outPacks, f)}`); }
 }

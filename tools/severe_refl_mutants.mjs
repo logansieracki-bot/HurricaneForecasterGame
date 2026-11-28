@@ -30,13 +30,13 @@ const M = [
   ['kessler-fall-speed', 'refl', 'if (vzres) vzres[k] = core.zFall.rain(q, k); }\n        return;', 'if (vzres) vzres[k] = 0; }\n        return;'],
   ['ice-flag-ignored', 'refl', 'ice = !!core.ice', 'ice = true'],
   // rain
-  ['rain-intercept-fixed', 'refl', 'lamOf(P.n0r, 1000, rho, S.qr[o]), zr = 720 * P.n0r / Math.pow(l, 7)', 'lamOf(8e6, 1000, rho, S.qr[o]), zr = 720 * 8e6 / Math.pow(l, 7)'],
-  ['rain-intercept-in-z-only', 'refl', 'lamOf(P.n0r, 1000, rho, S.qr[o]), zr = 720 * P.n0r / Math.pow(l, 7)', 'lamOf(P.n0r, 1000, rho, S.qr[o]), zr = 720 * 8e6 / Math.pow(l, 7)'],
+  ['rain-intercept-fixed', 'refl', 'else l = lamOf(P.n0r, 1000, rho, S.qr[o]);', 'else { l = lamOf(8e6, 1000, rho, S.qr[o]); n0 = 8e6; }'],
+  ['rain-intercept-in-z-only', 'refl', 'let l, n0 = P.n0r; if (TWO)', 'let l, n0 = 8e6; if (TWO)'],
   ['rain-density', 'refl', 'lamOf(P.n0r, 1000, rho, S.qr[o])', 'lamOf(P.n0r, 900, rho, S.qr[o])'],
-  ['rain-power-6', 'refl', '720 * P.n0r / Math.pow(l, 7)', '720 * P.n0r / Math.pow(l, 6)'],
-  ['rain-720', 'refl', '720 * P.n0r / Math.pow(l, 7)', '72 * P.n0r / Math.pow(l, 7)'],
+  ['rain-power-6', 'refl', 'const zr = 720 * n0 / Math.pow(l, 7);', 'const zr = 720 * n0 / Math.pow(l, 6);'],
+  ['rain-720', 'refl', 'const zr = 720 * n0 / Math.pow(l, 7);', 'const zr = 72 * n0 / Math.pow(l, 7);'],
   ['rain-threshold', 'refl', 'if (S.qr[o] > 1e-9) {', 'if (S.qr[o] > 1e-5) {'],
-  ['rain-fall-speed-unweighted', 'refl', 'zv += zr * core.zFall.rain(S.qr[o], k);', 'zv += core.zFall.rain(S.qr[o], k);'],
+  ['rain-fall-speed-unweighted', 'refl', 'zv += zr * core.zFall.rain(S.qr[o], k, o);', 'zv += core.zFall.rain(S.qr[o], k, o);'],
   ['settings-not-the-cores', 'refl', 'P = core.iceParams || {', 'P = {'],
   // snow and graupel
   ['snow-slope-law', 'refl', '2e6 * Math.exp(0.12 * Math.max(0, T0 - T))', '2e6 * Math.exp(0.10 * Math.max(0, T0 - T))'],
@@ -47,7 +47,7 @@ const M = [
   ['snow-warm-intercept', 'refl', 'Math.exp(0.12 * Math.max(0, T0 - T))', 'Math.exp(0.12 * (T0 - T))'],
   ['snow-density', 'refl', 'rx = snow ? 100 : P.rhog', 'rx = snow ? 200 : P.rhog'],
   ['graupel-density-setting', 'refl', 'rx = snow ? 100 : P.rhog', 'rx = snow ? 100 : 400'],
-  ['graupel-intercept-setting', 'refl', 'n0 = snow ? Math.min(P.n0smax || 1e11, 2e6 * Math.exp(0.12 * Math.max(0, T0 - T))) : P.n0g', 'n0 = snow ? Math.min(P.n0smax || 1e11, 2e6 * Math.exp(0.12 * Math.max(0, T0 - T))) : 4e6'],
+  ['graupel-intercept-setting', 'refl', '(core.n0gOf ? core.n0gOf(rho * q) : P.n0g)', '4e6'],
   ['ice-sphere-density-factor', 'refl', 'Math.pow(rx / 900, 2)', 'Math.pow(rx / 1000, 2)'],
   ['ice-threshold', 'refl', 'if (q <= 1e-9) continue;', 'if (q <= 1e-6) continue;'],
   ['ice-species-swapped', 'refl', 'q = snow ? S.qs[o] : S.qg[o]', 'q = snow ? S.qg[o] : S.qs[o]'],
@@ -73,7 +73,7 @@ const only = process.argv.slice(2).find((a) => !a.startsWith('jobs=')), jobs = +
 const base = mkdtempSync(join(tmpdir(), 'sev-rmut-'));
 const prepare = (name, file, text) => {
   const d = join(base, name);
-  for (const x of ['src', 'tests', 'data/generated', 'data/severe/packs']) mkdirSync(join(d, x), { recursive: true });
+  for (const x of ['src', 'tests', 'data/generated', 'data/severe', 'tests/fixtures/severe']) mkdirSync(join(d, x), { recursive: true });
   copyFileSync(join(root, 'tests/severe_refl.mjs'), join(d, 'tests/severe_refl.mjs'));
   for (const x of DATA) copyFileSync(join(root, x), join(d, x));
   for (const k of Object.keys(FILES)) writeFileSync(join(d, 'src/' + FILES[k]), k === file ? text : SRC[k]);

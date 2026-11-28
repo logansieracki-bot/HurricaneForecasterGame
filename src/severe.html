@@ -10,16 +10,16 @@
 <style>/*__SEVERE_CSS__*/</style>
 </head>
 <body>
-<div id="app">
+<div id="app" data-mode="draw" data-run="none">
   <div id="panes"></div>
 
   <header id="top">
     <a id="back" href="../index.html#disc" aria-label="Back to the menu"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg><span>Menu</span></a>
-    <div id="brand"><b>Isobar</b> Severe <i>Radar</i></div>
-    <div id="mode" class="seg" role="tablist" aria-label="Draw a day or watch the radar"><button id="m-draw" role="tab" aria-selected="false">Draw</button><button id="m-radar" role="tab" aria-selected="true">Radar</button></div>
+    <div id="brand"><b>Isobar</b> Severe <i>Draw</i></div>
+    <div id="mode" class="seg" role="tablist" aria-label="Draw a day or watch the radar"><button id="m-draw" role="tab" aria-selected="true">Draw</button><button id="m-radar" role="tab" aria-selected="false">Radar</button></div>
     <span class="grow"></span>
     <div class="tools top-tools">
-      <button id="b-storms" class="ib" title="Storms" aria-label="Storms" aria-haspopup="true"><svg viewBox="0 0 24 24"><path d="M7.500 16.500a4 4 0 0 1-.6-7.900A5.500 5.500 0 0 1 17.400 7.600a3.700 3.700 0 0 1-.4 7.400"/><path d="M12.500 11.500l-2.500 4.500h3.500l-1.500 4.500"/></svg></button>
+      <button id="b-runs" class="ib" title="Runs: save this run, open one" aria-label="Runs" aria-haspopup="true"><svg viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.200h7a2 2 0 0 1 2 2V17.500a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 10.500v6M9.300 13.800L12 16.500l2.700-2.700"/></svg></button>
       <button id="b-panes" class="ib" title="One or two panes" aria-label="One or two panes"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="7.5" height="14" rx="2"/><rect x="13" y="5" width="7.5" height="14" rx="2"/></svg></button>
       <button id="b-layers" class="ib" title="Map layers" aria-label="Map layers"><svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg></button>
       <button id="b-theme" class="ib" title="Dark or light" aria-label="Dark or light"><svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button>
@@ -60,8 +60,10 @@
     <div class="dk-slider"><input id="slider" type="range" min="0" max="1000" value="0" step="1" aria-label="Frame"><div id="ticks" aria-hidden="true"></div></div>
   </div>
 
+  <div id="empty" class="glass" hidden role="status"><h3>No storm on the radar yet</h3><p>Draw a day, tap a spot and <b>Run a storm</b>: its radar plays here as the model makes it, frame by frame. Every echo is the model&#8217;s own storm.</p><div class="em-row"><button id="empty-draw" class="primary">Draw a day</button><button id="empty-open" class="chip">Open a saved run</button></div></div>
+  <input id="run-file" type="file" accept=".hfp,application/octet-stream" hidden>
   <div id="zoom" role="group" aria-label="Zoom"><button id="z-in" class="ib" title="Zoom in (+)" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button id="z-out" class="ib" title="Zoom out (-)" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button></div>
-  <section id="editor" hidden aria-label="Draw a day">
+  <section id="editor" aria-label="Draw a day">
     <div id="ed-pane"><canvas class="cv-base"></canvas><canvas class="cv-fill"></canvas><canvas class="cv-top"></canvas></div>
     <div id="ed-tools" role="toolbar" aria-label="Drawing tools" aria-orientation="vertical"></div>
     <div id="ed-hint" hidden></div>

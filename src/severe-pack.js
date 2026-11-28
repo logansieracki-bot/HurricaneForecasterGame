@@ -118,8 +118,9 @@
 
   /* a pack from what a run made (src/severe-lab.js): the header and the blocks of the frames; the same object `fromBody` makes of a file. A frame's block is the five arrays of the box (nz*ny*nx bytes each) and, if the header has
      `nests` and `fn`, the five arrays of each nest that `fn[i]` lists for the frame, so the blocks of a run with a nest are not all as long: the header's `offsets` are made here from what the blocks measure (a version 1 pack does not have them) */
-  function assemble(header, blocks) {
-    const per = header.nx * header.ny * header.nz, nests = header.nests || null, h = Object.assign({}, header), offsets = [];
+  function assemble(header, blocks) { return fromBody(bodyOf(header, blocks)); }
+  function bodyOf(header, blocks) {                             // the body of a pack file (what `gunzip` gives back): the header with the offsets of the frames, and the blocks
+    const per = header.nx * header.ny * header.nz, nests = header.nests || null, h = Object.assign({}, header), offsets = []; delete h.offsets;
     const want = (i) => { let n = 5 * per; if (nests && h.fn) for (const [k] of h.fn[i] || []) n += 5 * nests[k].nx * nests[k].ny * nests[k].nz; return n; };
     let at = 0;
     blocks.forEach((b, i) => { if (b.length !== want(i)) throw new Error('storm pack: frame ' + i + ' has ' + b.length + ' bytes, not ' + want(i)); offsets.push(at); at += b.length; });
@@ -127,8 +128,15 @@
     const head = new TextEncoder().encode(JSON.stringify(h)), body = new Uint8Array(4 + head.length + at);
     new DataView(body.buffer).setUint32(0, head.length, true); body.set(head, 4);
     blocks.forEach((b, i) => body.set(b, 4 + head.length + offsets[i]));
-    return fromBody(body);
+    return body;
+  }
+  /* a pack as a file (HFP2 with nests, HFP1 without, then the body gzipped: what tools/severe_research/plan_run.mjs writes and `gunzip` reads), for a run to be saved and opened again; a pack that is still
+     being made gives the frames it has */
+  async function fileOf(P) {
+    const n = P.n, h = P.h;                                     // (a pack's frame count is its header's: a pack that is still being made has the frames it has)
+    const body = bodyOf(h, Array.from({ length: n }, (_, i) => P.frameBytes(i))), gz = new Uint8Array(await new Response(new Blob([body]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+    const out = new Uint8Array(4 + gz.length); out.set([0x48, 0x46, 0x50, h.nests && h.fn ? 0x32 : 0x31]); out.set(gz, 4); return out;
   }
 
-  globalThis.HFSeverePack = { gunzip, fromBody, volumeFromFrame, assemble, live, stormPath };
+  globalThis.HFSeverePack = { gunzip, fromBody, volumeFromFrame, assemble, bodyOf, fileOf, live, stormPath };
 })();

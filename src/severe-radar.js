@@ -132,6 +132,7 @@
   for (let t = -2; t <= 2.0001; t += 0.5) NODES.push([t, Math.exp(-0.5 * t * t)]);
   let SW0 = 0, SW2 = 0; for (const nd of NODES) { SW0 += nd[1]; SW2 += nd[1] * nd[0] * nd[0]; }
   const VERT_VAR = SW2 / SW0, LAT_VAR = 2 * 0.6065 / (1 + 2 * 0.6065);                                  // the variance, in beam sigmas squared, of the nine points up the beam (0.857) and the three across it (0.548) against the Gaussian's 1
+  const NOISE = { z1: -41.8, atten: 0.019, thr: 2.5, n: 16, sparse: 0.0008 };                         // the scan's noise (see scan)
   const VEL = { nyquist: 28, dealias: false, quant: 0.5, pulses: 40, snrLoss: 4.5, thr: 4, noise: 1, fine: { storm: 0.7, clear: 0.8, clutter: 0.3 }, width: { storm: 0.6, clear: 2, clutter: 0.8 }, shear: 0.0029, swBias: 1.25, swNoise: 1.1 };   // see scan
 
   /* ---- one tilt ----
@@ -153,7 +154,7 @@
     o = o || {};
     const elev = o.elev !== undefined ? o.elev : 0.5, dAz = o.dAz || 0.5, gate = o.gate || 250, r0 = o.r0 !== undefined ? o.r0 : 2125, nG = o.nGates || 920, antenna = o.antenna !== undefined ? o.antenna : 30;
     const seed = (o.seed === undefined ? 1 : o.seed) | 0, nS = Math.max(1, o.n || 2), nRad = Math.round(360 / dAz), quant = o.quant === undefined ? 0.5 : o.quant;
-    const noise = Object.assign({ z1: -41.8, atten: 0.019, thr: 2.5, n: 16, sparse: 0.0008 }, o.noise), cl = Object.assign({ ground: 1, clearAir: 1 }, o.clutter), cla = Object.assign({}, CLEAR, o.clear);
+    const noise = Object.assign({}, NOISE, o.noise), cl = Object.assign({ ground: 1, clearAir: 1 }, o.clutter), cla = Object.assign({}, CLEAR, o.clear);
     const sample = vol ? withNests(vol, (v) => volumeSampler(v, v === vol ? o.edge : 0, o.edgeSeed), (v) => !!v.dbz) : null, rx = o.x || 0, ry = o.y || 0, floor = vol && vol.floor !== undefined ? vol.floor : -30;
     const out = new Float32Array(nRad * nG), snrThr = Math.pow(10, 0.1 * noise.thr) - 1, nN = Math.max(1, noise.n | 0);
     const sinE = Math.sin(elev * DEG), cosE = Math.cos(elev * DEG);
@@ -290,5 +291,6 @@
     return img;
   }
 
-  globalThis.HFSevereRadar = { scan, render, beamHeight, groundRange, hash, gammaUnit, vnoise, volumeSampler, windSampler, RE };
+  globalThis.HFSevereRadar = { scan, render, beamHeight, groundRange, hash, gammaUnit, vnoise, volumeSampler, windSampler, RE,
+    PARAMS: { NOISE, VEL, CLEAR, CLUTTER, SIGMA, VERT_VAR, LAT_VAR, NODES } };          // (the constants of the operator, for src/severe-gpuscan.js, which does the same on the GPU)
 })();

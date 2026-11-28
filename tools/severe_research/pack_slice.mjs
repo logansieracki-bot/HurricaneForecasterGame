@@ -2,7 +2,7 @@
 // reflectivity (the Apocs table) at `dbz` metres up (1250), vertical velocity at `w` metres (3000) and vertical vorticity at `z` metres (750), the last two blue for negative and red for positive. It says where the strongest updraft and the
 // strongest rotation (the greatest vertical vorticity at the level `z`) are, in km east and north of the picture's south-west corner, and how far apart they are, which is what "is the hook round the rotation?" asks:
 // docs/severe-research.md part 7 ("Where the rotation is, against the hook").
-//   node tools/severe_research/pack_slice.mjs data/severe/packs/outbreak-500m.hfp m67 /tmp/slice.png dbz=1250 w=3000 z=750 scale=6
+//   node tools/severe_research/pack_slice.mjs tests/fixtures/severe/outbreak-500m.hfp m67 /tmp/slice.png dbz=1250 w=3000 z=750 scale=6
 // keys: dbz, w, z (metres up), scale (pixels a cell, 6), wmax (m/s of full colour, 25), zmax (1/s, 0.03), nests=0 (the box alone), crop=x0,x1,y0,y1 (km from the corner)
 import '../../src/severe-geo.js';
 import '../../src/severe-pack.js';

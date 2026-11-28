@@ -20,7 +20,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'sev-ed-'));
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 async function open(w, h, opts = {}) {
   const ctx = opts.ctx || await browser.newContext({ viewport: { width: w, height: h }, colorScheme: opts.scheme || 'dark', hasTouch: w < 800, acceptDownloads: true }), page = await ctx.newPage(), log = { errors: [], requests: [] };
-  page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !/willReadFrequently/.test(m.text())) log.errors.push(m.type() + ': ' + m.text()); });             // (the warning about reading a canvas back often is for this test's own pixel counts) page.on('pageerror', (e) => log.errors.push('pageerror: ' + e));
+  page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !/willReadFrequently|GL Driver Message \(OpenGL, Performance/.test(m.text())) log.errors.push(m.type() + ': ' + m.text()); });             // (the warning about reading a canvas back often is for this test's own pixel counts) page.on('pageerror', (e) => log.errors.push('pageerror: ' + e));
   if (!opts.ctx) await ctx.route('**/*', (route) => { const u = route.request().url(); if (/^(file|blob|data):/.test(u)) route.continue(); else { log.requests.push(u); route.abort(); } });
   await page.goto(pathToFileURL(FILE).href + (opts.query || '') + '#draw');
   await page.waitForFunction('window.SEVERE && (window.SEVERE.ready === true || window.SEVERE.error) && window.SEVERE.editor && window.SEVERE.editor.E.ready', null, { timeout: 120000 });
@@ -211,11 +211,13 @@ check('the box is on the ground so that the storm starts at the spot that was ta
   check('a radar of the user\'s own that was put 20 km from where the path asks is put again where it asks (' + JSON.stringify(rs.said) + ', ' + rs.back.toFixed(0) + ' m from it, the scenario holding it: ' + rs.same + ') and one that a hand has moved is left where it is (' + JSON.stringify(rs.said2) + ', kept ' + rs.kept + '); the run\'s scenario is the pack\'s own (' + rs.scenarioSame + ')',
     /a radar of your own, 50 km/.test(rs.said) && rs.back < 100 && rs.same && rs.said2 === '' && rs.kept && rs.scenarioSame);
 }
-{ await pg.click('#b-storms'); const sr = await ev(pg, "[...document.querySelectorAll('#pop .row')].map((r) => ({ id: r.dataset.id, on: r.getAttribute('aria-checked') === 'true', text: r.textContent }))");
-  check('the Storms menu now has the run as "Your last run", in use, named after the day (' + sr.map((r) => r.id + (r.on ? '*' : '')).join(', ') + '; "' + (sr[3] ? sr[3].text : '') + '")', sr.length === 4 && sr[3].id === 'run' && sr[3].on && !sr[0].on && /Dryline day, storm run/.test(sr[3].text));
-  await pg.click('#pop [data-id="wk82-1km"]'); await pg.waitForFunction("SEVERE.S.storm === 'wk82-1km'", null, { timeout: 30000 }); await idle2(pg);
-  await pg.click('#b-storms'); await pg.click('#pop [data-id="run"]'); await pg.waitForFunction("SEVERE.S.storm === 'run'", null, { timeout: 30000 }); await idle2(pg);
-  check('the 1 km storm and the run can be swapped: the run is back with its three frames at 4:10 PM (' + await ev(pg, 'SEVERE.pack.n') + ' frames, ' + await ev(pg, "document.getElementById('clk').textContent") + ')', await ev(pg, 'SEVERE.pack.n') === 3 && await ev(pg, "document.getElementById('clk').textContent") === '4:10 PM'); }
+{ await pg.click('#b-runs'); const sr = await ev(pg, "[...document.querySelectorAll('#pop .row')].map((r) => ({ id: r.dataset.id, text: r.textContent }))");
+  check('the Runs menu offers to save the run, named after the day (' + sr.map((r) => r.id).join(', ') + '; "' + (sr[0] ? sr[0].text : '') + '")', sr.length === 2 && sr[0].id === 'save' && sr[1].id === 'open' && /Dryline day, storm run/.test(sr[0].text) && /3 frames/.test(sr[0].text));
+  const [dl] = await Promise.all([pg.waitForEvent('download', { timeout: 60000 }), pg.click('#pop .row[data-id="save"]')]), file = await dl.path();
+  await ev(pg, 'SEVERE.setT(0)'); await idle2(pg);
+  await pg.setInputFiles('#run-file', file); await pg.waitForFunction(() => /Opened/.test(document.getElementById('toast').textContent), null, { timeout: 60000 }); await idle2(pg);
+  check('the run saved to a file (' + dl.suggestedFilename() + ') opens again: its three frames, at 4:10 PM, on its own radar (' + await ev(pg, 'SEVERE.pack.n') + ' frames, ' + await ev(pg, "document.getElementById('clk').textContent") + ', ' + await ev(pg, "SEVERE.S.radar.custom ? 'a radar of your own' : SEVERE.S.radar.id") + ')',
+    await ev(pg, 'SEVERE.pack.n') === 3 && await ev(pg, "document.getElementById('clk').textContent") === '4:10 PM' && /^isobar-severe-hypothetical-dryline-day-storm-run/.test(dl.suggestedFilename())); }
 await pg.click('#m-draw'); await settle(pg);
 /* 10b1. A run that is still going is on the radar: no card, the slider is the whole run and its loaded part is lit, the page goes on to each new frame while it is on the newest and stays where it is put, and Stop keeps the frames */
 const streamP = pg.evaluate(() => SEVERE.editor.runStorm({ minutes: 120, dx: 2000, box: 84000, dt: 10 }).then((r) => ({ ok: true, n: r.pack.n, stopped: r.stopped, reason: r.reason, times: r.pack.times })).catch((e) => ({ ok: false, e: String(e.message || e) })));

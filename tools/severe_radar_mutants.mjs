@@ -169,7 +169,7 @@ const M = [
   ["vel-censoring-threshold-low", 'radar', "thrV = vel ? Math.pow(10, 0.1 * vel.thr) : 0", "thrV = vel ? Math.pow(10, 0.1 * vel.thr) - 1 : 0"],
   ["vel-no-data-is-zero", 'radar', "velOut = vel ? new Float32Array(nRad * nG).fill(NaN) : null", "velOut = vel ? new Float32Array(nRad * nG) : null"],
   ["vel-width-no-data-is-zero", 'radar', "swOut = vel ? new Float32Array(nRad * nG).fill(NaN) : null", "swOut = vel ? new Float32Array(nRad * nG) : null"],
-  ["vel-clear-air-model-wind-unused", 'radar', "if (wsamp && wsamp(px, py, h, wv)) vcl = wv[0] * ue + wv[1] * ve; else {", "if (false) vcl = wv[0] * ue + wv[1] * ve; else {"],
+  ["vel-clear-air-model-wind-unused", 'radar', "if (wsamp && wsamp(px, py, h, wv)) {", "if (false) {"],
   ["vel-clear-air-wind-zero", 'radar', "wenv(h, we); vcl = we[0] * ue + we[1] * ve;", "wenv(h, we); vcl = 0;"],
   ["vel-clear-air-u-v-swapped", 'radar', "vcl = we[0] * ue + we[1] * ve;", "vcl = we[0] * ve + we[1] * ue;"],
   ["vel-clutter-left-out-of-the-weights", 'radar', "const zv = zst + zcl + ztg + zgr;", "const zv = zst + zcl + ztg;"],

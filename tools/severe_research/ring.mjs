@@ -2,7 +2,7 @@
 // and how far the echo of `thr` dBZ or more wraps round it: the share of the azimuth (72 rays) at radius 1.5, 2.5, 3.5 km that is echo, the echo at its middle,
 // and whether the weak echo at its middle is closed (an eye from eyes.mjs within 3 km of it). A closed ring is a wrap of 100 % with a weak middle.
 // Settings from the environment: RAD (km, 8) how far from the updraft at 4.25 km the vorticity is looked for (5 keeps out the forward flank's vortices), TO (minute) the last frame, BOX=1 reads the box when the pack has no nest, ROWS=1 a line a frame.
-//   RAD=5 node tools/severe_research/ring.mjs data/severe/packs/outbreak-500m.hfp 0.75
+//   RAD=5 node tools/severe_research/ring.mjs tests/fixtures/severe/outbreak-500m.hfp 0.75
 const R = new URL('../../', import.meta.url).pathname;
 await import(R + 'src/severe-geo.js'); await import(R + 'src/severe-pack.js');
 const { eyes } = await import(R + 'tools/severe_research/eyes.mjs');

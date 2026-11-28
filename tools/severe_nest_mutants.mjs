@@ -116,7 +116,7 @@ const only = process.argv.slice(2).find((a) => !a.startsWith('jobs=')), jobs = +
 const base = mkdtempSync(join(tmpdir(), 'sev-gmut-'));
 const prepare = (name, file, text) => {
   const d = join(base, name);
-  for (const x of ['src', 'tests', 'data/generated', 'data/severe/packs']) mkdirSync(join(d, x), { recursive: true });
+  for (const x of ['src', 'tests', 'data/generated', 'data/severe', 'tests/fixtures/severe']) mkdirSync(join(d, x), { recursive: true });
   copyFileSync(join(root, 'tests/severe_nest.mjs'), join(d, 'tests/severe_nest.mjs'));
   for (const x of DATA) copyFileSync(join(root, x), join(d, x));
   for (const k of Object.keys(FILES)) writeFileSync(join(d, 'src/' + FILES[k]), k === file ? text : SRC[k]);

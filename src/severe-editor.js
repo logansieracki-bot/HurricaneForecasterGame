@@ -674,7 +674,7 @@
     $('m-draw').setAttribute('aria-selected', String(m === 'draw')); $('m-radar').setAttribute('aria-selected', String(m !== 'draw')); const bi = $('brand').querySelector('i'); if (bi) bi.textContent = m === 'draw' ? 'Draw' : 'Radar';
     if (m !== 'draw') stopPlay(); else { setTimeout(() => { if (map) map.redraw(); }, 30); }
     if (SEV.panes) SEV.panes.forEach((p) => p.map.redraw());
-    try { const h = m === 'draw' ? '#draw' : ''; if (location.hash !== h) history.replaceState(null, '', location.pathname + location.search + h); } catch (e) { /* none */ }
+    try { const h = m === 'draw' ? '' : '#radar'; if (location.hash !== h && !(m === 'draw' && location.hash === '#draw')) history.replaceState(null, '', location.pathname + location.search + h); } catch (e) { /* none */ }          // (the page opens in Draw; #radar opens it on the radar)
   }
   function onKey(e) {
     if ($('app').dataset.mode !== 'draw' || !E.ready) return; if (e.target && /input|textarea|select/i.test(e.target.tagName) && e.target.type !== 'range') return;
@@ -694,7 +694,7 @@
     document.addEventListener('keydown', onKey, true);
     $('b-theme').addEventListener('click', () => { if (!map) return; map.setTheme(SEV.S.theme); E.fields = null; syncLegend(); if (E.sel >= 0 || E.probe) closeSheet(); scheduleField(0); redraw(); });
     SEV.editor = { E, LAB, runStorm, runLeft, runSpec, runWork, SETS, SET_DEF, handOff, restand, pickSite, radarFor, standFor, openRun, closeRun, labEnv, scenarioOf, setMode, loadDay, setTool, setLayer, setTime, undo, redo, rebuild, commit, addObject, newObject, nearestPlace, openSheet, closeSheet, get map() { return map; }, toKm, toScreen, deleteSelected, TOOLS, PROPS, anchorOf, tipOf, zoneOf, zoneSpec, zoneSeeds, zonePlan, zoneRun, ZN };
-    if (location.hash === '#draw') setMode('draw');
+    setMode(location.hash === '#radar' ? 'radar' : 'draw');
   }
   if (window.SEVERE && window.SEVERE.ready) init(); else window.addEventListener('severe-ready', init);
 })();

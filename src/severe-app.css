@@ -153,7 +153,13 @@ svg{display:block}
 .seg button{height:30px;padding:0 15px;border-radius:999px;font-size:13px;font-weight:700;color:var(--dim)}
 .seg button:hover:not([aria-selected="true"]){background:var(--card-h);color:var(--text)}
 .seg button[aria-selected="true"]{background:var(--acc2);color:#fff}
-#app[data-mode="draw"] #panes,#app[data-mode="draw"] #dock,#app[data-mode="draw"] #zoom,#app[data-mode="draw"] #b-panes,#app[data-mode="draw"] #b-layers,#app[data-mode="draw"] #b-storms{display:none}
+#app[data-mode="draw"] #panes,#app[data-mode="draw"] #dock,#app[data-mode="draw"] #zoom,#app[data-mode="draw"] #b-panes,#app[data-mode="draw"] #b-layers,#app[data-mode="draw"] #b-runs{display:none}
+#app[data-run="none"] #dock,#app[data-run="none"] #b-panes,#app[data-run="none"] .ptitle,#app[data-run="none"] .bar{display:none}
+#empty{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);z-index:4;width:min(420px,calc(100% - 32px));padding:18px 20px}
+#empty[hidden],#app[data-mode="draw"] #empty{display:none}
+#empty p{margin:0 0 14px;font-size:14px;line-height:1.45;color:var(--text)}
+#empty .em-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+#empty .chip{height:38px;padding:0 16px;font-size:13.5px}
 #editor{position:absolute;inset:0;z-index:2}
 #ed-pane{position:absolute;inset:0;background:var(--bg);overflow:hidden;touch-action:none}
 #ed-pane canvas{position:absolute;left:0;top:0}

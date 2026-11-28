@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const FILES = { geo: 'severe-geo.js', map: 'severe-map.js', pack: 'severe-pack.js', worker: 'severe-worker.js', gl: 'severe-gl.js', palette: 'severe-palette.js', radar: 'severe-radar.js' };
 const SRC = Object.fromEntries(Object.entries(FILES).map(([k, f]) => [k, readFileSync(join(root, 'src/' + f), 'utf8')]));
-const DATA = ['data/generated/severe-geo.bin', 'data/generated/severe-sites.json', 'data/severe/Apocs_BR_Expert.pal', 'data/severe/packs/wk82-1km-5min.hfp'];
+const DATA = ['data/generated/severe-geo.bin', 'data/generated/severe-sites.json', 'data/severe/Apocs_BR_Expert.pal', 'tests/fixtures/severe/wk82-1km-5min.hfp', 'tests/fixtures/severe/wk82-100m-nest.hfp'];
 // [name, file, the text to find (once), its replacement]
 const M = [
   // Web Mercator and the view
@@ -55,6 +55,10 @@ const M = [
   ['pack-motion-not-added-v', 'pack', 'v[k] = vb[k] * W + mo.v;', 'v[k] = vb[k] * W;'],
   ['pack-wind-step', 'pack', 'w[k] = wb[k] * W;', 'w[k] = wb[k] * 0.25;'],
   ['pack-fall-speed-step', 'pack', 'vz[k] = vzb[k] * VZ;', 'vz[k] = vzb[k];'],
+  // a run saved to a file and read again (fileOf, bodyOf)
+  ['pack-file-magic-always-1', 'pack', "out.set([0x48, 0x46, 0x50, h.nests && h.fn ? 0x32 : 0x31]);", "out.set([0x48, 0x46, 0x50, 0x31]);"],
+  ['pack-file-last-frame-lost', 'pack', 'Array.from({ length: n }, (_, i) => P.frameBytes(i))', 'Array.from({ length: n - 1 }, (_, i) => P.frameBytes(i))'],
+  ['pack-body-stale-offsets', 'pack', 'h = Object.assign({}, header), offsets = []; delete h.offsets;', 'h = Object.assign({}, header), offsets = [];'],
   ['pack-frame-block-offset', 'pack', 'u8.byteOffset + base + at(i), at(i + 1) - at(i))', 'u8.byteOffset + base + at(i), 5 * per)'],
   ['pack-volume-from-block-wind-offset', 'pack', 'o + 3 * per, per), wb', 'o + 2 * per, per), wb'],
   ['pack-corner-time-unit', 'pack', 'sc.origin[0] + mo.u * 60 * t', 'sc.origin[0] + mo.u * 6 * t'],
@@ -66,8 +70,8 @@ const M = [
   ['pack-sample-lower-edge', 'pack', 'if (ix < 0 || iy < 0 || iz < 0 ||', 'if (ix < -1 || iy < 0 || iz < 0 ||'],
   ['pack-truncated-accepted', 'pack', 'if (u8.length < base + at(n)) throw', 'if (false) throw'],
   ['pack-magic-checked', 'pack', 'bytes[3] === 0x31', 'bytes[3] === 0x32'],
-  ['pack2-offsets-ignored', 'pack', 'const off = h.offsets || null,', 'const off = null,'],
-  ['pack2-view-offset', 'pack', 'u8.byteOffset + base + at(i) + c * per, per)', 'u8.byteOffset + base + i * 5 * per + c * per, per)'],
+  ['pack2-offsets-ignored', 'pack', 'off = h.offsets || null,', 'off = null,'],
+  ['pack2-view-offset', 'pack', 'return new Cls(bl.buffer, bl.byteOffset + c * per, per);', 'return new Cls(bl.buffer, bl.byteOffset + c * per * 2, per);'],
   ['pack2-no-nests-guard', 'pack', 'if (here && here.length) {', 'if (here) {'],
   ['pack2-frame-index-ignored', 'pack', 'h.nests && h.fn && i !== undefined ? h.fn[i] : null', 'h.nests && h.fn && i !== undefined ? h.fn[0] : null'],
   ['pack2-nest-block-start', 'pack', 'vol.nests = []; let at = 5 * per;', 'vol.nests = []; let at = 4 * per;'],
@@ -80,7 +84,7 @@ const M = [
   ['pack2-nest-fall-speed-step', 'pack', 'VZn[c] = nvz[c] * NV;', 'VZn[c] = nvz[c] * VZ;'],
   ['pack2-nest-floor', 'pack', 'floor: h.floor, dbz: nb,', 'floor: 0, dbz: nb,'],
   ['pack2-nest-dz', 'pack', 'dz: nh.dz, floor: h.floor, dbz: nb', 'dz: nh.dx, floor: h.floor, dbz: nb'],
-  ['pack-frame-offset', 'pack', 'base + at(i) + c * per, per)', 'base + at(i) + c * per + 1, per)'],
+  ['pack-frame-offset', 'pack', 'return new Cls(bl.buffer, bl.byteOffset + c * per, per);', 'return new Cls(bl.buffer, bl.byteOffset + c * per + 1, per);'],
   ['pack-cell-index', 'pack', 'const f = P.frame(i), k = (iz * ny + iy) * nx + ix;', 'const f = P.frame(i), k = (iz * ny + ix) * nx + iy;'],
   // the scanning step
   ['quant-half-units', 'worker', 'Math.round(v * 2)', 'Math.round(v)'],
@@ -101,7 +105,7 @@ const only = process.argv.slice(2).find((a) => !a.startsWith('jobs=')), jobs = +
 const base = mkdtempSync(join(tmpdir(), 'sev-gmut-'));
 const prepare = (name, file, text) => {
   const d = join(base, name);
-  for (const x of ['src', 'tests', 'data/generated', 'data/severe/packs']) mkdirSync(join(d, x), { recursive: true });
+  for (const x of ['src', 'tests', 'data/generated', 'data/severe', 'tests/fixtures/severe']) mkdirSync(join(d, x), { recursive: true });
   copyFileSync(join(root, 'tests/severe_geo.mjs'), join(d, 'tests/severe_geo.mjs'));
   for (const x of DATA) copyFileSync(join(root, x), join(d, x));
   for (const k of Object.keys(FILES)) writeFileSync(join(d, 'src/' + FILES[k]), k === file ? text : SRC[k]);

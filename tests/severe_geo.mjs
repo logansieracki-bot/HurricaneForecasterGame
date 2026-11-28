@@ -1,5 +1,5 @@
 // Node-only tests of what the Severe radar page stands on: the projections and the sphere (src/severe-geo.js), the baked map data it ships (data/generated/severe-geo.bin), the label layout of
-// the map (src/severe-map.js), the storm pack and its place on the ground (src/severe-pack.js, data/severe/packs/*.hfp), the scanning step between the pack and the operator (src/severe-worker.js) and
+// the map (src/severe-map.js), the storm pack and its place on the ground (src/severe-pack.js, the fixture tests/fixtures/severe/wk82-1km-5min.hfp), the scanning step between the pack and the operator (src/severe-worker.js) and
 // the GPU picture's reference (src/severe-gl.js, which the browser test holds the real GPU to). The right answers come from outside the code: great-circle distances of known cities, the
 // closed forms of Web Mercator, a round trip through every codec, positions of real towns and radars, and the operator's own renderer.
 import '../src/severe-geo.js';
@@ -128,8 +128,21 @@ check('the roads come in three classes (interstate, US highway, other) and the r
   const gz = await PK.gunzip(new Uint8Array(Buffer.concat([Buffer.from('HFP2'), gzipSync(body)])));
   check('a version 2 pack that is cut short is refused, and "HFP2" is a pack as "HFP1" is', thrown === 1 && gz.length === body.length && PK.fromBody(gz).n === 3); }
 
-/* 7. The pack the page ships: the 1 km supercell */
-const file = rd('data/severe/packs/wk82-1km-5min.hfp'), pack = PK.fromBody(await PK.gunzip(new Uint8Array(file)));
+/* 7. The fixture the radar was first built on: the 1 km supercell (no storm is recorded in the page now: it is the radar's test storm) */
+const file = rd('tests/fixtures/severe/wk82-1km-5min.hfp'), pack = PK.fromBody(await PK.gunzip(new Uint8Array(file)));
+/* a run saved to a file and opened again (the Runs menu's Save and Open): HFSeverePack.fileOf, the same frames byte for byte and the same header, HFP1 with no nest and HFP2 with one; a pack that is still being made
+   gives the frames it has; bodyOf takes no offsets that were there before */
+{ const back = async (P) => { const out = await PK.fileOf(P); return { out, Q: PK.fromBody(await PK.gunzip(out)) }; };
+  const sameFrames = (P, Q) => Q.n === P.n && Array.from({ length: P.n }, (_, i) => i).every((i) => { const a = P.frameBytes(i), b = Q.frameBytes(i); return a.length === b.length && a.every((x, k) => x === b[k]); });
+  const { out, Q } = await back(pack), hdr = (h) => JSON.stringify(Object.assign({}, h, { offsets: 0 }));
+  check('a run saved as a file (HFSeverePack.fileOf) is the same run when it is read again: ' + Q.n + ' frames byte for byte, the same header, "' + String.fromCharCode(...out.subarray(0, 4)) + '" for a box with no nest', sameFrames(pack, Q) && hdr(pack.h) === hdr(Q.h) && String.fromCharCode(...out.subarray(0, 4)) === 'HFP1');
+  const nr = rd('tests/fixtures/severe/wk82-100m-nest.hfp'), NP = PK.fromBody(await PK.gunzip(new Uint8Array(nr))), nb = await back(NP);
+  check('with a nest it is "' + String.fromCharCode(...nb.out.subarray(0, 4)) + '", the frames (' + nb.Q.n + ') and the nests\' frames the same, the offsets made again', String.fromCharCode(...nb.out.subarray(0, 4)) === 'HFP2' && sameFrames(NP, nb.Q) && JSON.stringify(nb.Q.h.offsets) === JSON.stringify(NP.h.offsets) && JSON.stringify(nb.Q.h.fn) === JSON.stringify(NP.h.fn));
+  const lv = PK.live(Object.assign({}, pack.h, { name: 'A run going on' })); for (const i of [0, 1, 2]) lv.append({ t: pack.times[i], track: pack.track[i], drift: [0, 0] }, pack.frameBytes(i).slice());
+  const lb = await back(lv);
+  check('a run that is still being made is saved with the frames it has (' + lb.Q.n + ', minutes ' + lb.Q.times.join(', ') + ', "' + lb.Q.name + '")', lb.Q.n === 3 && lb.Q.times.join() === '0,5,10' && lb.Q.name === 'A run going on' && sameFrames(lv, lb.Q) && lb.Q.track.length === 3);
+  const stale = PK.fromBody(PK.bodyOf(Object.assign({}, NP.h, { offsets: [1, 2, 3] }), Array.from({ length: NP.n }, (_, i) => NP.frameBytes(i)))), stale1 = PK.fromBody(PK.bodyOf(Object.assign({}, pack.h, { offsets: [1, 2, 3] }), Array.from({ length: pack.n }, (_, i) => pack.frameBytes(i))));
+  check('bodyOf makes the offsets from the frames whatever the header said before (with a nest), and leaves none in a pack with no nest', sameFrames(NP, stale) && JSON.stringify(stale.h.offsets) === JSON.stringify(NP.h.offsets) && sameFrames(pack, stale1) && stale1.h.offsets === undefined); }
 { const f12 = pack.frame(12), f0 = pack.frame(0); let mx = -99, m0 = -99; for (let i = 0; i < pack.per; i++) { if (f12.dbz[i] > mx) mx = f12.dbz[i]; if (f0.dbz[i] > m0) m0 = f0.dbz[i]; }
   const sc = pack.scenario, kv = sites.KVNX, tr = pack.track[12], gl = pack.boxLatLon(pack.times[12], tr[0], tr[1]), d60 = G.distBearing(kv[0], kv[1], gl.lat, gl.lon), t90 = pack.track[18], g90 = pack.boxLatLon(pack.times[18], t90[0], t90[1]), d90 = G.distBearing(kv[0], kv[1], g90.lat, g90.lon);
   check('the shipped pack is the 1 km Weisman-Klemp supercell: ' + pack.n + ' frames, 0 to 90 minutes every 5, an 84x84x40 box of 1000 m cells and 500 m levels, moving at (' + pack.motion.u + ', ' + pack.motion.v + ') m/s, no echo at the start and a core of ' + mx + ' dBZ at 60 minutes',
